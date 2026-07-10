@@ -1,0 +1,559 @@
+<!doctype html>
+<!-- Declaración del tipo de documento: le dice al navegador que esto es HTML5 -->
+
+<html lang="es">
+<!-- Elemento raíz de la página. lang="es" indica que el contenido está en español -->
+
+  <head>
+  <!-- <head> contiene metadatos: no se muestran en pantalla pero configuran la página -->
+
+    <meta charset="utf-8" />
+    <!-- Define la codificación de caracteres. UTF-8 soporta tildes, ñ y símbolos especiales -->
+
+    <title>MDN Breakout - Arkanoid</title>
+    <!-- Texto que aparece en la pestaña del navegador -->
+
+    <style>
+      /* Bloque de estilos CSS embebidos en el HTML */
+
+      * {
+        padding: 0;
+        margin: 0;
+        /* Reset universal: elimina el espaciado por defecto de todos los elementos
+           para que el layout sea consistente en todos los navegadores */
+      }
+
+      body {
+        background: #1a1a2e;   /* Color de fondo de la página (azul muy oscuro) */
+        display: flex;          /* Activa Flexbox para centrar el contenido */
+        justify-content: center;/* Centra horizontalmente el canvas */
+        align-items: center;    /* Centra verticalmente el canvas */
+        height: 100vh;          /* El body ocupa el 100% del alto de la ventana */
+      }
+
+      canvas {
+        background: #16213e;        /* Color de fondo del área de juego */
+        display: block;             /* Evita el espacio extra que genera display:inline */
+        margin: 0 auto;             /* Centra el canvas horizontalmente (fallback sin flex) */
+        border: 2px solid #0f3460; /* Borde visible alrededor del canvas */
+        border-radius: 4px;         /* Esquinas ligeramente redondeadas */
+      }
+
+    </style>
+  </head>
+
+  <body>
+
+    <!-- PASO 1: Elemento canvas donde se renderiza todo el juego -->
+    <canvas id="myCanvas" width="480" height="320"></canvas>
+    <!-- id="myCanvas": identificador único para accederlo desde JavaScript -->
+    <!-- width="480" height="320": tamaño fijo del área de juego en píxeles -->
+
+    <script>
+    <!-- Todo el código JavaScript del juego va dentro de este bloque -->
+
+      /* =====================================================================
+         PASO 1 — OBTENER REFERENCIA AL CANVAS Y AL CONTEXTO 2D
+         ===================================================================== */
+
+      const canvas = document.getElementById("myCanvas");
+      /* getElementById busca en el HTML el elemento con id="myCanvas"
+         y guarda la referencia en la variable canvas.
+         Usamos const porque esta referencia nunca cambia. */
+
+      const ctx = canvas.getContext("2d");
+      /* getContext("2d") devuelve el objeto de renderizado 2D del canvas.
+         ctx es la "herramienta de dibujo": todos los métodos para pintar
+         (líneas, rectángulos, círculos, texto) se invocan sobre este objeto. */
+
+
+      /* =====================================================================
+         PASO 2 Y 3 — VARIABLES DE LA PELOTA
+         ===================================================================== */
+
+      let x = canvas.width / 2;
+      /* Posición horizontal inicial de la pelota: centro del canvas (240px).
+         Usamos let porque x cambia en cada frame. */
+
+      let y = canvas.height - 30;
+      /* Posición vertical inicial: cerca del borde inferior (290px).
+         Se coloca cerca de la paleta para que el juego empiece de forma natural. */
+
+      let dx = 2;
+      /* Velocidad horizontal de la pelota: se suma a x en cada frame.
+         Positivo = se mueve hacia la derecha. */
+
+      let dy = -2;
+      /* Velocidad vertical de la pelota: se suma a y en cada frame.
+         Negativo = se mueve hacia arriba (en canvas, y=0 es la parte superior). */
+
+      const ballRadius = 10;
+      /* Radio de la pelota en píxeles. Es constante durante todo el juego. */
+
+
+      /* =====================================================================
+         PASO 4 — VARIABLES DE LA PALETA
+         ===================================================================== */
+
+      const paddleHeight = 10;
+      /* Alto de la paleta en píxeles. Es constante. */
+
+      const paddleWidth = 75;
+      /* Ancho de la paleta en píxeles. Es constante. */
+
+      let paddleX = (canvas.width - paddleWidth) / 2;
+      /* Posición horizontal inicial de la paleta: centrada en el canvas.
+         Se calcula: (480 - 75) / 2 = 202.5px desde el borde izquierdo.
+         Cambia cuando el jugador mueve la paleta. */
+
+      let rightPressed = false;
+      /* Bandera booleana: true cuando la tecla derecha está presionada.
+         Controla si la paleta debe moverse a la derecha en el frame actual. */
+
+      let leftPressed = false;
+      /* Ídem para la tecla izquierda. */
+
+
+      /* =====================================================================
+         PASO 6 — VARIABLES DE LOS BLOQUES (BRICKS)
+         ===================================================================== */
+
+      const brickRowCount = 3;
+      /* Cantidad de filas de bloques. Hay 3 filas. */
+
+      const brickColumnCount = 5;
+      /* Cantidad de columnas de bloques. Hay 5 columnas.
+         Total de bloques: 3 × 5 = 15. */
+
+      const brickWidth = 75;
+      /* Ancho de cada bloque individual en píxeles. */
+
+      const brickHeight = 20;
+      /* Alto de cada bloque individual en píxeles. */
+
+      const brickPadding = 10;
+      /* Espacio vacío entre bloques contiguos (horizontal y vertical). */
+
+      const brickOffsetTop = 30;
+      /* Distancia desde el borde superior del canvas hasta el primer bloque.
+         Deja espacio para el marcador de puntaje y vidas. */
+
+      const brickOffsetLeft = 30;
+      /* Distancia desde el borde izquierdo del canvas hasta la primera columna. */
+
+      /* --- MODIFICACIÓN DE LA TAREA ---
+         En lugar de un color fijo para todos los bloques, cada fila tiene su propio color.
+         El array tiene 3 entradas porque brickRowCount = 3.
+         rowColors[0] → fila superior (rojo)
+         rowColors[1] → fila del medio (naranja)
+         rowColors[2] → fila inferior (verde) */
+      const rowColors = ["#e74c3c", "#f39c12", "#2ecc71"];
+
+
+      /* =====================================================================
+         PASO 8 Y 10 — PUNTAJE Y VIDAS
+         ===================================================================== */
+
+      let score = 0;
+      /* Contador de bloques destruidos. Inicia en 0 y aumenta de a 1
+         cada vez que la pelota golpea un bloque. */
+
+      let lives = 3;
+      /* Cantidad de vidas restantes. El jugador empieza con 3.
+         Disminuye en 1 cada vez que la pelota cae por el borde inferior
+         sin ser interceptada por la paleta. */
+
+
+      /* =====================================================================
+         PASO 6 — INICIALIZACIÓN DEL ARRAY DE BLOQUES
+         ===================================================================== */
+
+      const bricks = [];
+      /* Array vacío que contendrá todos los bloques del juego. */
+
+      for (let c = 0; c < brickColumnCount; c++) {
+        /* Itera sobre cada columna (c va de 0 a 4) */
+
+        bricks[c] = [];
+        /* Crea un sub-array vacío para la columna c.
+           La estructura final es bricks[columna][fila]. */
+
+        for (let r = 0; r < brickRowCount; r++) {
+          /* Itera sobre cada fila dentro de la columna c (r va de 0 a 2) */
+
+          bricks[c][r] = { x: 0, y: 0, status: 1 };
+          /* Crea el objeto que representa cada bloque individual.
+             x, y: posición real en el canvas (se calcula después en drawBricks).
+                   Se inicializan en 0 como placeholder.
+             status: 1 = bloque visible y activo.
+                     0 = bloque ya destruido (no se dibuja ni colisiona). */
+        }
+      }
+
+
+      /* =====================================================================
+         PASOS 4 Y 9 — REGISTRO DE EVENTOS DE ENTRADA
+         ===================================================================== */
+
+      document.addEventListener("keydown", keyDownHandler, false);
+      /* Registra el listener de "tecla presionada" sobre el documento entero.
+         Cuando el usuario presiona cualquier tecla, se ejecuta keyDownHandler.
+         El tercer parámetro false indica que usa la fase de burbujeo (estándar). */
+
+      document.addEventListener("keyup", keyUpHandler, false);
+      /* Registra el listener de "tecla soltada".
+         Cuando el usuario suelta la tecla, se ejecuta keyUpHandler. */
+
+      document.addEventListener("mousemove", mouseMoveHandler, false);
+      /* Registra el listener de movimiento del mouse (Paso 9).
+         Cada vez que el mouse se mueve, se actualiza la posición de la paleta. */
+
+
+      function keyDownHandler(e) {
+        /* e es el objeto Event que contiene información sobre qué tecla se presionó. */
+
+        if (e.key === "Right" || e.key === "ArrowRight") {
+          /* e.key contiene el nombre de la tecla.
+             "ArrowRight" es el valor estándar moderno.
+             "Right" es el valor legacy (IE / navegadores viejos).
+             Se verifican ambos para mayor compatibilidad. */
+          rightPressed = true;
+          /* Activa la bandera: en el próximo frame, la paleta se moverá a la derecha. */
+
+        } else if (e.key === "Left" || e.key === "ArrowLeft") {
+          leftPressed = true;
+          /* Ídem para la dirección izquierda. */
+        }
+      }
+
+      function keyUpHandler(e) {
+        /* Se ejecuta cuando el usuario SUELTA una tecla. */
+
+        if (e.key === "Right" || e.key === "ArrowRight") {
+          rightPressed = false;
+          /* Desactiva la bandera: la paleta deja de moverse a la derecha. */
+
+        } else if (e.key === "Left" || e.key === "ArrowLeft") {
+          leftPressed = false;
+          /* Ídem para la izquierda. */
+        }
+      }
+
+      function mouseMoveHandler(e) {
+        /* Se ejecuta cada vez que el mouse se mueve sobre la página. */
+
+        const relativeX = e.clientX - canvas.offsetLeft;
+        /* e.clientX: posición horizontal del mouse en la ventana del navegador.
+           canvas.offsetLeft: distancia del canvas desde el borde izquierdo de la página.
+           La resta da la posición del mouse RELATIVA al canvas (no a la ventana). */
+
+        if (relativeX > 0 && relativeX < canvas.width) {
+          /* Solo mueve la paleta si el mouse está dentro del área del canvas.
+             Evita que la paleta salte a posiciones inválidas. */
+
+          paddleX = relativeX - paddleWidth / 2;
+          /* Centra la paleta bajo el cursor.
+             Sin restar paddleWidth/2, el borde izquierdo de la paleta
+             coincidiría con el cursor en lugar del centro. */
+        }
+      }
+
+
+      /* =====================================================================
+         PASO 7 — DETECCIÓN DE COLISIONES PELOTA-BLOQUE
+         ===================================================================== */
+
+      function collisionDetection() {
+        /* Se llama en cada frame para verificar si la pelota tocó algún bloque. */
+
+        for (let c = 0; c < brickColumnCount; c++) {
+          /* Recorre todas las columnas */
+
+          for (let r = 0; r < brickRowCount; r++) {
+            /* Recorre todas las filas dentro de la columna c */
+
+            const b = bricks[c][r];
+            /* Shortcut: guarda referencia al bloque actual para no escribir
+               bricks[c][r] en cada condición. */
+
+            if (b.status === 1) {
+              /* Solo verifica colisión si el bloque sigue activo (no fue destruido). */
+
+              if (
+                x > b.x &&                    /* El centro de la pelota supera el borde izquierdo del bloque */
+                x < b.x + brickWidth &&        /* ...y no superó el borde derecho */
+                y > b.y &&                    /* ...y supera el borde superior del bloque */
+                y < b.y + brickHeight          /* ...y no superó el borde inferior */
+              ) {
+                /* Si las 4 condiciones se cumplen, la pelota está dentro del bloque. */
+
+                dy = -dy;
+                /* Invierte la velocidad vertical: la pelota "rebota" hacia el otro lado. */
+
+                b.status = 0;
+                /* Marca el bloque como destruido. En el siguiente frame,
+                   drawBricks() no lo dibujará y esta función no lo evaluará. */
+
+                score++;
+                /* Incrementa el puntaje en 1 por cada bloque destruido. */
+
+                if (score === brickRowCount * brickColumnCount) {
+                  /* Si el puntaje es igual al total de bloques (3×5=15),
+                     el jugador destruyó todos: ganó. */
+
+                  alert("¡GANASTE! ¡FELICITACIONES!");
+                  /* Muestra un mensaje de victoria. */
+
+                  document.location.reload();
+                  /* Recarga la página para reiniciar el juego. */
+                }
+              }
+            }
+          }
+        }
+      }
+
+
+      /* =====================================================================
+         FUNCIONES DE DIBUJO
+         ===================================================================== */
+
+      function drawBall() {
+        /* Dibuja la pelota circular en su posición actual (x, y). */
+
+        ctx.beginPath();
+        /* Inicia un nuevo trazado vectorial. Necesario antes de dibujar cualquier forma. */
+
+        ctx.arc(x, y, ballRadius, 0, Math.PI * 2);
+        /* Dibuja un arco (círculo completo).
+           Parámetros: centro (x, y), radio (10px),
+           ángulo inicial (0), ángulo final (2π = 360°). */
+
+        ctx.fillStyle = "#e0e0e0";
+        /* Define el color de relleno: gris claro. */
+
+        ctx.fill();
+        /* Aplica el relleno al trazado actual. */
+
+        ctx.closePath();
+        /* Cierra el trazado vectorial. Buena práctica para no interferir
+           con el siguiente beginPath(). */
+      }
+
+      function drawPaddle() {
+        /* Dibuja la paleta rectangular en su posición actual (paddleX). */
+
+        ctx.beginPath();
+        /* Inicia nuevo trazado. */
+
+        ctx.rect(
+          paddleX,                       /* Borde izquierdo de la paleta */
+          canvas.height - paddleHeight,  /* Posición vertical: pegada al fondo del canvas */
+          paddleWidth,                   /* Ancho (75px) */
+          paddleHeight                   /* Alto (10px) */
+        );
+        /* ctx.rect(x, y, width, height): define un rectángulo.
+           x e y son la esquina superior izquierda del rectángulo. */
+
+        ctx.fillStyle = "#0095DD";
+        /* Color azul para la paleta. */
+
+        ctx.fill();
+        /* Rellena el rectángulo con el color definido. */
+
+        ctx.closePath();
+        /* Cierra el trazado. */
+      }
+
+      function drawBricks() {
+        /* Dibuja todos los bloques que sigan activos (status === 1). */
+
+        for (let c = 0; c < brickColumnCount; c++) {
+          /* Itera columnas (0 a 4). */
+
+          for (let r = 0; r < brickRowCount; r++) {
+            /* Itera filas (0 a 2) dentro de la columna c. */
+
+            if (bricks[c][r].status === 1) {
+              /* Solo dibuja el bloque si no fue destruido todavía. */
+
+              const brickX = c * (brickWidth + brickPadding) + brickOffsetLeft;
+              /* Calcula la posición X del bloque.
+                 Ejemplo para c=0: 0*(75+10)+30 = 30px
+                 Ejemplo para c=1: 1*(75+10)+30 = 115px
+                 Cada columna se desplaza (ancho + padding) píxeles a la derecha. */
+
+              const brickY = r * (brickHeight + brickPadding) + brickOffsetTop;
+              /* Calcula la posición Y del bloque.
+                 Ejemplo para r=0: 0*(20+10)+30 = 30px
+                 Ejemplo para r=1: 1*(20+10)+30 = 60px
+                 Cada fila se desplaza (alto + padding) píxeles hacia abajo. */
+
+              bricks[c][r].x = brickX;
+              /* Guarda la posición X calculada en el objeto del bloque.
+                 collisionDetection() la usa para verificar si la pelota lo tocó. */
+
+              bricks[c][r].y = brickY;
+              /* Ídem para Y. */
+
+              ctx.beginPath();
+              /* Inicia trazado para este bloque. */
+
+              ctx.rect(brickX, brickY, brickWidth, brickHeight);
+              /* Define el rectángulo del bloque con su posición y tamaño. */
+
+              ctx.fillStyle = rowColors[r];
+              /* ← MODIFICACIÓN DE LA TAREA:
+                 En lugar de un color fijo "#0095DD" (como en el tutorial original),
+                 se usa el color correspondiente a la fila r del array rowColors.
+                 r=0 → "#e74c3c" (rojo)
+                 r=1 → "#f39c12" (naranja)
+                 r=2 → "#2ecc71" (verde) */
+
+              ctx.fill();
+              /* Rellena el bloque con el color elegido. */
+
+              ctx.closePath();
+              /* Cierra el trazado. */
+            }
+          }
+        }
+      }
+
+      function drawScore() {
+        /* Dibuja el texto del puntaje en la esquina superior izquierda. */
+
+        ctx.font = "16px Arial";
+        /* Define la fuente y tamaño del texto. */
+
+        ctx.fillStyle = "#e0e0e0";
+        /* Color del texto: gris claro para que contraste con el fondo oscuro. */
+
+        ctx.fillText("Score: " + score, 8, 20);
+        /* fillText(texto, x, y): dibuja texto en la posición (8, 20).
+           y=20 es la coordenada de la línea de base del texto. */
+      }
+
+      function drawLives() {
+        /* Dibuja el contador de vidas en la esquina superior derecha. */
+
+        ctx.font = "16px Arial";
+        ctx.fillStyle = "#e0e0e0";
+
+        ctx.fillText("Lives: " + lives, canvas.width - 65, 20);
+        /* canvas.width - 65 = 480 - 65 = 415px.
+           Posiciona el texto pegado al borde derecho del canvas. */
+      }
+
+
+      /* =====================================================================
+         PASO 10 — BUCLE PRINCIPAL DEL JUEGO (requestAnimationFrame)
+         ===================================================================== */
+
+      function draw() {
+        /* Función principal del juego. Se llama ~60 veces por segundo
+           gracias a requestAnimationFrame. Cada ejecución es un "frame". */
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        /* Borra todo lo dibujado en el frame anterior.
+           Sin esto, los elementos dejarían un rastro al moverse.
+           Parámetros: esquina superior izquierda (0,0) y tamaño completo del canvas. */
+
+        /* --- Dibujado de todos los elementos del juego --- */
+        drawBricks();        /* Bloques (los destruidos no se dibujan por status=0) */
+        drawBall();          /* Pelota en su posición actual */
+        drawPaddle();        /* Paleta en su posición actual */
+        drawScore();         /* Texto del puntaje */
+        drawLives();         /* Texto de vidas restantes */
+        collisionDetection();/* Verifica y procesa colisiones pelota-bloque */
+
+        /* --- Física: rebotes en paredes laterales --- */
+        if (x + dx > canvas.width - ballRadius || x + dx < ballRadius) {
+          /* x + dx es la posición donde estará la pelota en el PRÓXIMO frame.
+             Se anticipa para que la pelota no salga del canvas.
+             Condición derecha: si supera (ancho - radio)
+             Condición izquierda: si queda por debajo del radio */
+          dx = -dx;
+          /* Invierte la velocidad horizontal: rebota hacia el lado contrario. */
+        }
+
+        /* --- Física: rebote en pared superior y lógica del borde inferior --- */
+        if (y + dy < ballRadius) {
+          /* La pelota alcanzará el borde superior en el próximo frame. */
+          dy = -dy;
+          /* Invierte la velocidad vertical: rebota hacia abajo. */
+
+        } else if (y + dy > canvas.height - ballRadius) {
+          /* La pelota alcanzará el borde inferior en el próximo frame. */
+
+          if (x > paddleX && x < paddleX + paddleWidth) {
+            /* La pelota está horizontalmente dentro de los límites de la paleta:
+               rebota hacia arriba. */
+            dy = -dy;
+
+          } else {
+            /* La pelota cayó sin que la paleta la atajara: el jugador pierde una vida. */
+
+            lives--;
+            /* Decrementa el contador de vidas. */
+
+            if (!lives) {
+              /* !lives es true cuando lives llega a 0 (falsy en JS).
+                 El jugador se quedó sin vidas: Game Over. */
+
+              alert("GAME OVER");
+              /* Muestra el mensaje de fin de juego. */
+
+              document.location.reload();
+              /* Recarga la página para reiniciar el juego desde cero. */
+
+            } else {
+              /* Todavía quedan vidas: reinicia posiciones sin recargar la página. */
+
+              x = canvas.width / 2;           /* Pelota al centro horizontal */
+              y = canvas.height - 30;          /* Pelota cerca del fondo */
+              dx = 2;                          /* Velocidad horizontal inicial */
+              dy = -2;                         /* Velocidad vertical inicial (hacia arriba) */
+              paddleX = (canvas.width - paddleWidth) / 2; /* Paleta al centro */
+            }
+          }
+        }
+
+        /* --- Movimiento de la paleta con teclado --- */
+        if (rightPressed && paddleX < canvas.width - paddleWidth) {
+          /* Mueve a la derecha solo si la tecla está presionada
+             Y la paleta no llegó al borde derecho del canvas. */
+          paddleX += 7;
+          /* Incrementa la posición 7px por frame. */
+
+        } else if (leftPressed && paddleX > 0) {
+          /* Mueve a la izquierda solo si la tecla está presionada
+             Y la paleta no llegó al borde izquierdo. */
+          paddleX -= 7;
+          /* Decrementa la posición 7px por frame. */
+        }
+
+        /* --- Actualización de posición de la pelota --- */
+        x += dx;
+        /* Suma la velocidad horizontal a la posición actual.
+           Si dx=2, la pelota se mueve 2px a la derecha en este frame.
+           Si dx=-2, se mueve 2px a la izquierda. */
+
+        y += dy;
+        /* Ídem para la posición vertical.
+           Si dy=-2, la pelota sube 2px (recuerda: y aumenta hacia abajo en canvas). */
+
+        requestAnimationFrame(draw);
+        /* Pide al navegador que ejecute draw() antes de pintar el próximo frame.
+           Esto sincroniza el juego con el monitor (~60 FPS en pantallas estándar).
+           Es más eficiente que setInterval() porque el navegador pausa
+           la animación automáticamente cuando la pestaña no está visible. */
+      }
+
+      draw();
+      /* Llama a draw() por primera vez para arrancar el bucle del juego.
+         A partir de acá, requestAnimationFrame se encarga de seguir llamándola. */
+
+    </script>
+  </body>
+</html>
